@@ -3,8 +3,6 @@ import SwiftUI
 private enum MarketTheme {
     static let paper=Color(uiColor:UIColor{ $0.userInterfaceStyle == .dark ? .systemGroupedBackground : UIColor(red:247/255,green:248/255,blue:244/255,alpha:1) })
     static let green=Color(hex:0x246C50)
-    static let ink=Color.primary
-    static let muted=Color.secondary
 }
 struct MarketplaceView:View {
     var initialMine=false
