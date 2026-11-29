@@ -7,7 +7,6 @@ public struct ServiceAvailability: Equatable, Sendable {
     public let expectedAt: Date?
     public var isOpen: Bool { state == .open }
     public var title: String { state == .maintenance ? "维护中" : state == .comingSoon ? "即将上线" : state == .closed ? "关闭" : "" }
-    public var symbol: String { state == .maintenance ? "wrench.and.screwdriver" : "clock" }
     public var timeLabel: String { state == .maintenance ? "预计恢复" : "预计上线" }
     public init(flag: JSONValue = .null) {
         let status = flag["payload"]["status"].text.uppercased()

@@ -4,8 +4,6 @@ public enum Product {
     public static let api = URL(string: "https://chuannong-api.mychangliapp.cn/api/v1/")!
     public static let origin = URL(string: "https://chuannong-api.mychangliapp.cn")!
     public static let fileHost = "chuannong-files.mychangliapp.cn"
-    public static let bundleID = "com.mychuannong.app"
-    public static let version = "1.0.0"
 }
 
 public struct APIEnvelope<T: Decodable & Sendable>: Decodable, Sendable {
@@ -120,12 +118,6 @@ public struct AuthUser: Codable, Sendable {
     public let identityStatus: String?
 }
 public struct AuthData: Codable, Sendable { public let token: String; public let user: AuthUser }
-public struct ResourceItem: Decodable, Identifiable, Sendable {
-    public let id: String
-    public let title: String
-    public let description: String?
-    public let category: String?
-}
 
 public enum SchoolURLPolicy {
     public static func allows(_ url: URL) -> Bool {
