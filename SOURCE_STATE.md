@@ -10,7 +10,7 @@ cd my-chuannong-ios
 git submodule update --init --recursive
 ```
 
-Xcode；先 python3 Scripts/install-amap.py --download，再 python3 Scripts/update-project.py。执行 swift test --package-path Core；xcodebuild -project MyChuannong.xcodeproj -scheme MyChuannongRelease -configuration Release -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build 可进行编译验证。安装后登录验收需按 README 使用 ad-hoc 签名。
+Xcode；先 python3 Scripts/update-project.py。执行 swift test --package-path Core；xcodebuild -project MyChuannong.xcodeproj -scheme MyChuannongRelease -configuration Release -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO build 可进行编译验证。安装后登录验收需按 README 使用 ad-hoc 签名。
 
 ## 保留与排除
 
