@@ -3,6 +3,15 @@ import Observation
 import WebKit
 import CryptoKit
 
+#if DEBUG
+enum SchoolBindingDiagnostics {
+    static func record(_ event: StaticString, since start: Date) {
+        let milliseconds = max(0, Int(Date().timeIntervalSince(start) * 1_000))
+        print("[SchoolBinding] \(event) elapsed_ms=\(milliseconds)")
+    }
+}
+#endif
+
 enum CampusNetworkPhase: String { case unknown, checking, connected, notConnected }
 
 struct SchoolAuthenticationRequest: Identifiable {
@@ -183,6 +192,11 @@ final class SchoolSession {
         guard !isVisualPreview, !busy else { throw SchoolFailure.cancelled }
         guard sessionOwner == nil || sessionOwner == credential.account else { throw SchoolFailure.changed }
         busy = true; defer { busy = false }; let epoch = generation
+        #if DEBUG
+        let diagnosticStart = Date()
+        var diagnosticStage: StaticString = "native.cas.incomplete"
+        defer { SchoolBindingDiagnostics.record(diagnosticStage, since: diagnosticStart) }
+        #endif
         await restore()
         let auth = SchoolSSOBroker(store: dataStore.httpCookieStore, configuration: transportConfiguration) { [weak self] in
             self?.generation == epoch && self?.clearingCookies == false
@@ -194,33 +208,82 @@ final class SchoolSession {
             }
             throw error
         }
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.cas.accepted", since: diagnosticStart)
+        diagnosticStage = "native.session.incomplete"
+        #endif
         try Task.checkCancellation(); guard epoch == generation else { throw CancellationError() }
         try SecureStore.write(JSONEncoder().encode(credential), key: "unifiedCredential", realm: "school")
         try SecureStore.write(Data(credential.account.utf8), key: "ssoOwner", realm: "school")
         ssoOwner = credential.account
         try await persistCookies()
-        guard try await auth.restoreVPN(owner: credential.account, proxy: authRealm) else { throw SchoolFailure.vpn }
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.session.saved", since: diagnosticStart)
+        diagnosticStage = "native.vpn.incomplete"
+        #endif
+        guard try await auth.restoreVPN(owner: credential.account, proxy: authRealm) else {
+            #if DEBUG
+            SchoolBindingDiagnostics.record("native.vpn.not_restored", since: diagnosticStart)
+            #endif
+            throw SchoolFailure.vpn
+        }
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.vpn.restored", since: diagnosticStart)
+        diagnosticStage = "native.portal.incomplete"
+        #endif
         let portal = try await loadPortal(dataStore)
         guard epoch == generation else { throw CancellationError() }
         await observe(portal)
-        guard let route else { throw SchoolFailure.vpn }
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.portal.observed", since: diagnosticStart)
+        diagnosticStage = "native.academic_route.incomplete"
+        #endif
+        guard let route else {
+            #if DEBUG
+            SchoolBindingDiagnostics.record("native.academic_route.missing", since: diagnosticStart)
+            #endif
+            throw SchoolFailure.vpn
+        }
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.academic_route.found", since: diagnosticStart)
+        diagnosticStage = "native.academic.incomplete"
+        #endif
         network = .connected
         let verified = try await restoreAcademicSession(route: route, owner: credential.account)
+        #if DEBUG
+        SchoolBindingDiagnostics.record("native.academic.verified", since: diagnosticStart)
+        diagnosticStage = "native.binding.incomplete"
+        #endif
         guard epoch == generation else { throw CancellationError() }
         try await storeBinding(verified, route: route)
+        #if DEBUG
+        diagnosticStage = "native.binding.complete"
+        #endif
     }
     private func restoreAcademicSession(route: AcademicRoute, owner: String) async throws -> SchoolIdentity {
+        #if DEBUG
+        let diagnosticStart = Date()
+        var diagnosticStage: StaticString = "academic.sso.incomplete"
+        defer { SchoolBindingDiagnostics.record(diagnosticStage, since: diagnosticStart) }
+        #endif
         let epoch = generation
         _ = try await loadPage(dataStore, route.url(path: AcademicRoute.unifiedLoginPath), { [weak self] url in
             guard let self, self.generation == epoch, self.sessionOwner == owner else { throw CancellationError() }
             return try await self.ssoDestination(url)
         })
+        #if DEBUG
+        SchoolBindingDiagnostics.record("academic.sso.returned", since: diagnosticStart)
+        diagnosticStage = "academic.identity.incomplete"
+        #endif
         let verified: SchoolIdentity
         do { verified = try SchoolParser.identity(await read(route.url(path: SchoolPage.identity.path))) }
         catch where [.expired, .vpn].contains(SchoolFailure.reason(error) ?? .structure) { throw SchoolFailure.unifiedAuthentication }
         guard epoch == generation else { throw CancellationError() }
         guard verified.studentID == owner, sessionOwner == owner else { throw SchoolFailure.changed }
         try await persistCookies()
+        #if DEBUG
+        diagnosticStage = "academic.identity.verified"
+        #endif
         return verified
     }
     private func storeBinding(_ verified: SchoolIdentity, route: AcademicRoute) async throws {
