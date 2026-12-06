@@ -83,6 +83,58 @@ public struct AcademicRoute: Codable, Sendable, Equatable {
     public func contains(_ url: URL) -> Bool { SchoolURLPolicy.allows(url) && url.host == "webvpn.sicau.edu.cn" && URLComponents(url:url,resolvingAgainstBaseURL:false)?.path.hasPrefix(prefix + "/") == true }
 }
 
+extension SchoolDocument {
+    var portalResourceRoutes: [String: AcademicRoute] {
+        guard !authenticationRequired, challengeRequired != true,
+              let source = URL(string: url), SchoolURLPolicy.allows(source),
+              source.host == AcademicRoute.portal.host, ["/", "/portal", "/m/portal"].contains(source.path) else { return [:] }
+        let hosts: Set<String> = ["ehall.sicau.edu.cn", "jiaowu.sicau.edu.cn", "op.sicau.edu.cn",
+                                  "ywtb.sicau.edu.cn", "xsgz.sicau.edu.cn", "auth.sicau.edu.cn"]
+        var routes: [String: AcademicRoute] = [:]
+        for link in links {
+            let matches = hosts.intersection(link.label.split(whereSeparator: \.isWhitespace).map(String.init))
+            guard matches.count == 1, let host = matches.first,
+                  let url = URL(string: link.href), let route = AcademicRoute(resourceURL: url) else { continue }
+            routes[host] = route
+        }
+        return routes
+    }
+
+    var connectedAcademicRoute: AcademicRoute? {
+        portalResourceRoutes["jiaowu.sicau.edu.cn"]
+    }
+}
+
+enum SchoolPageTarget: Sendable {
+    case document(URL)
+    case bindingPortal
+    case bindingAcademic(AcademicRoute)
+
+    var url: URL {
+        switch self {
+        case .document(let url): return url
+        case .bindingPortal: return AcademicRoute.portal
+        case .bindingAcademic(let route): return route.url(path: AcademicRoute.unifiedLoginPath)
+        }
+    }
+
+    var resumesBrowserSession: Bool {
+        if case .document = self { return false }
+        return true
+    }
+
+    func reached(by page: SchoolDocument) -> Bool {
+        switch self {
+        case .document: return true
+        case .bindingPortal: return page.connectedAcademicRoute != nil
+        case .bindingAcademic(let route):
+            guard !page.authenticationRequired, page.challengeRequired != true, !page.redirected,
+                  let url = URL(string: page.url) else { return false }
+            return route.contains(url)
+        }
+    }
+}
+
 public struct Course: Codable, Identifiable, Hashable, Sendable {
     public var id: String = UUID().uuidString
     public var name: String

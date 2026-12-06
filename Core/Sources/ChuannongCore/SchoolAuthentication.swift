@@ -23,6 +23,21 @@ public struct SchoolChallenge: Sendable {
 }
 
 public enum SchoolAuthentication {
+    typealias VerifiedBinding = (route: AcademicRoute, identity: SchoolIdentity)
+
+    /// Both attempts use a session that CAS has already authenticated.
+    @MainActor static func verifyBinding(
+        firstBinding: Bool,
+        native: @MainActor () async throws -> VerifiedBinding,
+        webRecovery: @MainActor () async throws -> VerifiedBinding
+    ) async throws -> VerifiedBinding {
+        do { return try await native() }
+        catch where firstBinding && canRecover(error) {
+            try Task.checkCancellation()
+            return try await webRecovery()
+        }
+    }
+
     public static func loginBody(credential: SchoolCredential, code: String, challenge: SchoolChallenge) throws -> Data {
         guard SchoolSSOEnvelope.validOwner(credential.account), !credential.password.isEmpty,
               !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SchoolFailure.verification }

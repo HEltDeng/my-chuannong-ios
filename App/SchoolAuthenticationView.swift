@@ -139,6 +139,7 @@ struct SchoolAuthenticationView: View {
                 try await school.authenticateUnified(SchoolCredential(account: account.trimmingCharacters(in: .whitespacesAndNewlines), password: password), code: code, challenge: challenge)
                 await finish()
             } catch is CancellationError {} catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
                 if SchoolFailure.reason(error) == .credentials { saved = false; password = "" }
                 await loadChallenge()
