@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 /// A full-screen, top-aligned login. Refresh owns the continuation, so authentication
@@ -17,6 +18,9 @@ struct SchoolAuthenticationView: View {
     @State private var error: String?
     @State private var task: Task<Void, Never>?
     @State private var official = false
+    #if DEBUG
+    @State private var officialDiagnosticStart: Date?
+    #endif
     @FocusState private var field: Field?
     private enum Field { case account, password, code }
 
@@ -65,7 +69,14 @@ struct SchoolAuthenticationView: View {
                         .disabled(loading || challenge == nil || account.isEmpty || password.isEmpty || code.isEmpty)
                         .accessibilityIdentifier("school-auth-submit")
                     if saved { Button("修改登录密码") { saved = false; password = ""; field = .password }.font(.subheadline) }
-                    if error != nil { Button("打开学校认证页面") { official = true }.font(.subheadline) }
+                    if error != nil {
+                        Button("打开学校认证页面") {
+                            #if DEBUG
+                            officialDiagnosticStart = Date()
+                            #endif
+                            official = true
+                        }.font(.subheadline)
+                    }
                 }
             }.foregroundStyle(.primary).frame(maxWidth: 480, alignment: .leading).frame(maxWidth: .infinity)
                 .padding(.horizontal, 24).padding(.top, 28).padding(.bottom, 24)
@@ -83,11 +94,32 @@ struct SchoolAuthenticationView: View {
         .onDisappear { if !official { task?.cancel(); password = ""; code = "" } }
         .onChange(of: phase) { _, value in if value != .active { task?.cancel() } }
         .fullScreenCover(isPresented: $official, onDismiss: {
+            #if DEBUG
+            let diagnosticStart = officialDiagnosticStart ?? Date()
+            SchoolBindingDiagnostics.record("official.page.closed", since: diagnosticStart)
+            #endif
             task = Task {
                 await school.checkNetwork()
+                #if DEBUG
+                if school.network == .connected {
+                    SchoolBindingDiagnostics.record("official.network.connected", since: diagnosticStart)
+                } else {
+                    SchoolBindingDiagnostics.record("official.network.unavailable", since: diagnosticStart)
+                }
+                #endif
                 guard school.network == .connected else { return }
-                do { try await school.authenticateAcademicUnified(); await finish() }
-                catch { self.error = error.localizedDescription }
+                do {
+                    try await school.authenticateAcademicUnified()
+                    #if DEBUG
+                    SchoolBindingDiagnostics.record("official.binding.complete", since: diagnosticStart)
+                    #endif
+                    await finish()
+                } catch {
+                    #if DEBUG
+                    SchoolBindingDiagnostics.record("official.binding.incomplete", since: diagnosticStart)
+                    #endif
+                    self.error = error.localizedDescription
+                }
             }
         }) { NavigationStack { VPNAuthenticationView() }.environment(school) }
     }
@@ -107,6 +139,7 @@ struct SchoolAuthenticationView: View {
                 try await school.authenticateUnified(SchoolCredential(account: account.trimmingCharacters(in: .whitespacesAndNewlines), password: password), code: code, challenge: challenge)
                 await finish()
             } catch is CancellationError {} catch {
+                guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription
                 if SchoolFailure.reason(error) == .credentials { saved = false; password = "" }
                 await loadChallenge()

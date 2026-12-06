@@ -247,10 +247,10 @@ struct SchoolWebPage: UIViewRepresentable {
                     state.reusingSession=true;state.loading=true
                     ssoTask=Task {
                         do {
-                            let destination=try await school.ssoDestination(url)
+                            let destination = try await school.browserSSODestination(url)
                             guard !Task.isCancelled,(owner==nil || school.sessionOwner==owner),state.web===web else{return}
                             ssoTask=nil;state.reusingSession=false
-                            web.load(URLRequest(url:destination ?? SchoolSSORequest.reuseURL(url) ?? url))
+                            web.load(URLRequest(url: destination))
                         } catch is CancellationError {}
                         catch {
                             guard !Task.isCancelled,state.web===web else{return}
@@ -276,7 +276,7 @@ struct SchoolWebPage: UIViewRepresentable {
                     guard !Task.isCancelled else{return}
                     if let document=try? await SchoolPageReader.document(web) {
                         guard !Task.isCancelled,let documentURL=URL(string:document.url),web.url==documentURL else{return}
-                        await school.observe(document)
+                        school.observe(document)
                         guard !Task.isCancelled,web.url==documentURL else{return}
                         if !checkedOwner,!document.authenticationRequired,let current=URL(string:document.url),!SchoolServiceNavigation.authentication(current),school.ssoOwner==nil {
                             checkedOwner=true
@@ -300,7 +300,7 @@ struct SchoolWebPage: UIViewRepresentable {
                             let authHost=current?.host=="auth.sicau.edu.cn"
                             let authPath=current?.path.contains("/wui") == true || current?.path=="/login"
                             state.isAuthentication=authHost || authPath || document.authenticationRequired || document.challengeRequired == true
-                            state.portalReady = current?.host == "webvpn.sicau.edu.cn" && ["/", "/portal", "/m/portal"].contains(current?.path ?? "") && document.links.contains(where: { $0.label.contains("jiaowu.sicau.edu.cn") }) && !state.isAuthentication
+                            state.portalReady = !state.isAuthentication && document.connectedAcademicRoute != nil
                             web.isHidden = !state.isAuthentication
                         }
                     }

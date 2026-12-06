@@ -16,6 +16,48 @@ private let syntheticURL = "https://jiaowu.sicau.edu.cn/test"
     #expect(route?.url(path: SchoolPage.identity.path).path == "/https/0123456789abcdef0123456789abcdef/xuesheng/dangan/banji/bjiben.asp")
     for text in ["https://webvpn.sicau.edu.cn.evil.invalid/https/0123456789abcdef0123456789abcdef/", "http://webvpn.sicau.edu.cn/https/0123456789abcdef0123456789abcdef/", "https://webvpn.sicau.edu.cn/https/random/"] { #expect(AcademicRoute(resourceURL: URL(string: text)!) == nil) }
 }
+
+@Test func bindingRequiresAnAcademicLinkInTheCurrentAuthenticatedPortal() {
+    let prefix = "/https/0123456789abcdef0123456789abcdef"
+    let link = SchoolLink(label: "教务系统\njiaowu.sicau.edu.cn", href: "https://webvpn.sicau.edu.cn\(prefix)/")
+    var portal = SchoolDocument(url: "https://webvpn.sicau.edu.cn/m/portal", text: "", links: [link])
+    #expect(portal.connectedAcademicRoute?.prefix == prefix)
+
+    portal.links = []
+    #expect(portal.connectedAcademicRoute == nil)
+    portal.links = [SchoolLink(label: "auth.sicau.edu.cn jiaowu.sicau.edu.cn", href: link.href)]
+    #expect(portal.connectedAcademicRoute == nil)
+    portal.links = [SchoolLink(label: link.label, href: "https://jiaowu.sicau.edu.cn/")]
+    #expect(portal.connectedAcademicRoute == nil)
+    portal.links = [link]
+    portal.authenticationRequired = true
+    #expect(portal.connectedAcademicRoute == nil)
+    portal.authenticationRequired = false
+    portal.challengeRequired = true
+    #expect(portal.connectedAcademicRoute == nil)
+    portal.challengeRequired = false
+    portal.url = "https://webvpn.sicau.edu.cn/login"
+    #expect(portal.connectedAcademicRoute == nil)
+}
+
+@Test func academicBrowserRecoveryWaitsForTheSelectedResource() throws {
+    let url = URL(string: "https://webvpn.sicau.edu.cn/https/0123456789abcdef0123456789abcdef/")!
+    let route = try #require(AcademicRoute(resourceURL: url))
+    let target = SchoolPageTarget.bindingAcademic(route)
+    var page = SchoolDocument(url: "https://auth.sicau.edu.cn/wui/", text: "")
+    #expect(!target.reached(by: page))
+    page.url = "https://webvpn.sicau.edu.cn/https/abcdef0123456789abcdef0123456789/index.asp"
+    #expect(!target.reached(by: page))
+    page.url = route.url(path: "/xuesheng/index.asp").absoluteString
+    page.redirected = true
+    #expect(!target.reached(by: page))
+    page.redirected = false
+    page.challengeRequired = true
+    #expect(!target.reached(by: page))
+    page.challengeRequired = false
+    #expect(target.reached(by: page))
+}
+
 @Test func weeksValidateBoundsParityAndMalformedRanges() throws {
     #expect(try TimetableRules.weeks("1-8（单周）") == [1,3,5,7])
     #expect(try TimetableRules.weeks("2,4,6-8") == [2,4,6,7,8])

@@ -36,3 +36,65 @@ import Testing
     #expect(!SchoolAuthentication.requiresAuthentication(SchoolFailure.structure))
     #expect(SchoolAuthentication.requiresAuthentication(SchoolFailure.verification))
 }
+
+@MainActor @Test func firstBindingReusesTheWebSessionOnlyAfterANativeSessionFailure() async throws {
+    let url = URL(string: "https://webvpn.sicau.edu.cn/https/0123456789abcdef0123456789abcdef/")!
+    let route = try #require(AcademicRoute(resourceURL: url))
+    let identity = SchoolIdentity(studentID: "SYNTHETIC1", name: "测试同学", verifiedAt: .now)
+    let failures: [SchoolFailure?] = [nil, .vpn, .expired, .unifiedAuthentication]
+    for failure in failures {
+        var attempts: [String] = []
+        let binding = try await SchoolAuthentication.verifyBinding(firstBinding: true) {
+            attempts.append("native")
+            if let failure { throw failure }
+            return (route, identity)
+        } webRecovery: {
+            attempts.append("web")
+            return (route, identity)
+        }
+        let expected = failure == nil ? ["native"] : ["native", "web"]
+        #expect(attempts == expected)
+        #expect(binding.route == route && binding.identity == identity)
+    }
+}
+
+@MainActor @Test func bindingDoesNotRepeatRecoveryOrRetryAnInteractiveFailure() async throws {
+    let cases: [(firstBinding: Bool, failure: SchoolFailure, webAttempts: Int)] = [
+        (true, .vpn, 1), (true, .verification, 0), (true, .credentials, 0),
+        (true, .changed, 0), (false, .vpn, 0)
+    ]
+    for item in cases {
+        var webAttempts = 0
+        do {
+            _ = try await SchoolAuthentication.verifyBinding(firstBinding: item.firstBinding) {
+                throw item.failure
+            } webRecovery: {
+                webAttempts += 1
+                throw SchoolFailure.unifiedAuthentication
+            }
+            Issue.record("Binding completed without a verified academic identity")
+        } catch let error as SchoolFailure {
+            let expected = item.webAttempts == 0 ? item.failure : SchoolFailure.unifiedAuthentication
+            #expect(error == expected)
+        }
+        #expect(webAttempts == item.webAttempts)
+    }
+}
+
+@MainActor @Test func cancelledBindingDoesNotStartWebRecovery() async throws {
+    var webAttempts = 0
+    let task = Task { @MainActor in
+        try await SchoolAuthentication.verifyBinding(firstBinding: true) {
+            throw SchoolFailure.vpn
+        } webRecovery: {
+            webAttempts += 1
+            throw SchoolFailure.vpn
+        }
+    }
+    task.cancel()
+    do {
+        _ = try await task.value
+        Issue.record("Cancelled binding completed")
+    } catch is CancellationError {}
+    #expect(webAttempts == 0)
+}
