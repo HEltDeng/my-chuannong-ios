@@ -809,8 +809,8 @@
       "name" = "Debug";
       "buildSettings" = {
         "CODE_SIGN_STYLE" = "Automatic";
-        "CURRENT_PROJECT_VERSION" = "7";
-        "MARKETING_VERSION" = "0.1.0";
+        "CURRENT_PROJECT_VERSION" = "9";
+        "MARKETING_VERSION" = "0.1.2";
         "GENERATE_INFOPLIST_FILE" = "YES";
         "PRODUCT_NAME" = "$(TARGET_NAME)";
         "TARGETED_DEVICE_FAMILY" = "1,2";
@@ -828,8 +828,8 @@
       "name" = "Release";
       "buildSettings" = {
         "CODE_SIGN_STYLE" = "Automatic";
-        "CURRENT_PROJECT_VERSION" = "7";
-        "MARKETING_VERSION" = "0.1.0";
+        "CURRENT_PROJECT_VERSION" = "9";
+        "MARKETING_VERSION" = "0.1.2";
         "GENERATE_INFOPLIST_FILE" = "YES";
         "PRODUCT_NAME" = "$(TARGET_NAME)";
         "TARGETED_DEVICE_FAMILY" = "1,2";
@@ -910,8 +910,8 @@
       "name" = "Debug";
       "buildSettings" = {
         "CODE_SIGN_STYLE" = "Automatic";
-        "CURRENT_PROJECT_VERSION" = "7";
-        "MARKETING_VERSION" = "0.1.0";
+        "CURRENT_PROJECT_VERSION" = "9";
+        "MARKETING_VERSION" = "0.1.2";
         "GENERATE_INFOPLIST_FILE" = "YES";
         "PRODUCT_NAME" = "MyChuannongDevelopment";
         "TARGETED_DEVICE_FAMILY" = "1,2";
@@ -932,8 +932,8 @@
       "name" = "Release";
       "buildSettings" = {
         "CODE_SIGN_STYLE" = "Automatic";
-        "CURRENT_PROJECT_VERSION" = "7";
-        "MARKETING_VERSION" = "0.1.0";
+        "CURRENT_PROJECT_VERSION" = "9";
+        "MARKETING_VERSION" = "0.1.2";
         "GENERATE_INFOPLIST_FILE" = "YES";
         "PRODUCT_NAME" = "MyChuannong";
         "TARGETED_DEVICE_FAMILY" = "1,2";

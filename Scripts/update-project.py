@@ -72,7 +72,7 @@ def target_configs(target):
     builds=[]
     for name in ['Debug','Release']:
         bundle='com.mychuannong.app' if name=='Release' else 'com.mychuannong.app.development'
-        values={'CODE_SIGN_STYLE':'Automatic','CURRENT_PROJECT_VERSION':'7','MARKETING_VERSION':'0.1.0','GENERATE_INFOPLIST_FILE':'YES','PRODUCT_NAME':'$(TARGET_NAME)','TARGETED_DEVICE_FAMILY':'1,2','SWIFT_EMIT_LOC_STRINGS':'YES'}
+        values={'CODE_SIGN_STYLE':'Automatic','CURRENT_PROJECT_VERSION':'9','MARKETING_VERSION':'0.1.2','GENERATE_INFOPLIST_FILE':'YES','PRODUCT_NAME':'$(TARGET_NAME)','TARGETED_DEVICE_FAMILY':'1,2','SWIFT_EMIT_LOC_STRINGS':'YES'}
         if target=='app':
             values.update(PRODUCT_BUNDLE_IDENTIFIER=bundle,PRODUCT_NAME='MyChuannong' if name=='Release' else 'MyChuannongDevelopment',INFOPLIST_FILE='Configuration/Info.plist',CODE_SIGN_ENTITLEMENTS='Configuration/App.entitlements',INFOPLIST_KEY_CFBundleDisplayName='我的川农' if name=='Release' else '我的川农开发',INFOPLIST_KEY_UIApplicationSceneManifest_Generation='YES',INFOPLIST_KEY_UILaunchScreen_Generation='YES',INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone='UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight',INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad='UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight')
             values['ASSETCATALOG_COMPILER_APPICON_NAME']='AppIcon'
