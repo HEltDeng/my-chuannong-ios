@@ -1,8 +1,19 @@
 import SwiftUI
 
+enum AppAppearance: String, CaseIterable {
+    case light
+    case dark
+
+    static let storageKey = "app.appearance"
+
+    var title: String { self == .light ? "默认" : "深色" }
+    var colorScheme: ColorScheme { self == .light ? .light : .dark }
+}
+
 @main
 struct ChuannongDevelopmentApp: App {
     @UIApplicationDelegateAdaptor(NotificationDelegate.self) private var notificationDelegate
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.light
     @State private var platform = PlatformSession(loadSaved: !Self.isReview)
     @State private var school = SchoolSession(loadSaved: !Self.isReview)
     @State private var configuration=ProductConfiguration()
@@ -15,15 +26,18 @@ struct ChuannongDevelopmentApp: App {
     }
     var body: some Scene {
         WindowGroup {
-            #if DEBUG
-            if let mode=ProcessInfo.processInfo.environment["MYCHUANNONG_PHONE_REVIEW"],let flow=PhoneAccountMode(rawValue:mode) {
-                NavigationStack { PlatformLoginView(initialMode:flow) }.environment(platform).tint(ChuannongTheme.green)
+            Group {
+                #if DEBUG
+                if let mode=ProcessInfo.processInfo.environment["MYCHUANNONG_PHONE_REVIEW"],let flow=PhoneAccountMode(rawValue:mode) {
+                    NavigationStack { PlatformLoginView(initialMode:flow) }.environment(platform).tint(ChuannongTheme.green)
+                }
+                else if Self.isReview { PrivacyReviewPreview() }
+                else { RootView().environment(platform).environment(school).environment(configuration).tint(ChuannongTheme.green) }
+                #else
+                RootView().environment(platform).environment(school).environment(configuration).tint(ChuannongTheme.green)
+                #endif
             }
-            else if Self.isReview { PrivacyReviewPreview() }
-            else { RootView().environment(platform).environment(school).environment(configuration).tint(ChuannongTheme.green) }
-            #else
-            RootView().environment(platform).environment(school).environment(configuration).tint(ChuannongTheme.green)
-            #endif
+            .preferredColorScheme(appearance.colorScheme)
         }
     }
 }

@@ -117,7 +117,7 @@ import WebKit
         for _ in 0..<8 {
             guard visited.insert(url).inserted, ["webvpn.sicau.edu.cn", "auth.sicau.edu.cn"].contains(url.host), SchoolURLPolicy.allows(url) else { return false }
             if let request = SchoolSSORequest(url) {
-                guard !issued, request.service.host == "webvpn.sicau.edu.cn", request.service.path == "/login", URLComponents(url: request.service, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "cas_login", value: "true")) == true,
+                guard !issued, request.isVPNLogin,
                       let next = try await callback(request, owner: owner, proxy: proxy) else { return false }
                 url = next; issued = true; visited = []; continue
             }

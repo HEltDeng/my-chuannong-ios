@@ -11,7 +11,7 @@ enum ChuannongTheme {
     static let background = Color(uiColor: .systemGroupedBackground)
     static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let ink = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? .label : UIColor(red: 72 / 255, green: 69 / 255, blue: 80 / 255, alpha: 1)
+        traits.userInterfaceStyle == .dark ? UIColor.label.resolvedColor(with: traits) : UIColor(red: 72 / 255, green: 69 / 255, blue: 80 / 255, alpha: 1)
     })
 }
 

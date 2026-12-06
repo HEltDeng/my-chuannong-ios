@@ -42,6 +42,10 @@ public struct SchoolSSORequest: Sendable {
     public let appID: String
     public let service: URL
     public var attemptKey: String { realm + "|" + appID + "|" + service.absoluteString }
+    public var isVPNLogin: Bool {
+        service.host == "webvpn.sicau.edu.cn" && service.path == "/login" &&
+            URLComponents(url: service, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "cas_login", value: "true")) == true
+    }
     public init?(_ url: URL) {
         guard SchoolURLPolicy.allows(url), url.query == nil, let c = URLComponents(url: url, resolvingAgainstBaseURL: false), let fragment = c.percentEncodedFragment,
               ["", "/"].contains(String(fragment.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)[0])),
@@ -88,8 +92,7 @@ public struct SchoolSSORequest: Sendable {
         return route.prefix.hasPrefix("/https/") && base == "https://webvpn.sicau.edu.cn" + route.prefix
     }
     public static func vpnRealm(_ url: URL) -> String? {
-        guard let request = Self(url), request.service.host == "webvpn.sicau.edu.cn", request.service.path == "/login",
-              URLComponents(url: request.service, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "cas_login", value: "true")) == true,
+        guard let request = Self(url), request.isVPNLogin,
               validProxyRealm(request.realm) else { return nil }; return request.realm
     }
     public static func reuseURL(_ url: URL) -> URL? {

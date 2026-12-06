@@ -212,17 +212,17 @@ final class SchoolSession {
 
         @MainActor func verifyPortal(_ portal: SchoolDocument, resumingBrowserSession: Bool) async throws -> SchoolAuthentication.VerifiedBinding {
             try checkBindingSession(owner: owner, epoch: epoch)
-            observe(portal)
             #if DEBUG
             SchoolBindingDiagnostics.record("native.portal.observed", since: diagnosticStart)
             diagnosticStage = "native.academic_route.incomplete"
             #endif
-            guard let route = firstBinding ? portal.connectedAcademicRoute : self.route else {
+            guard let route = portal.connectedAcademicRoute else {
                 #if DEBUG
                 SchoolBindingDiagnostics.record("native.academic_route.missing", since: diagnosticStart)
                 #endif
                 throw SchoolFailure.vpn
             }
+            observe(portal)
             #if DEBUG
             SchoolBindingDiagnostics.record("native.academic_route.found", since: diagnosticStart)
             diagnosticStage = "native.academic.incomplete"
@@ -461,7 +461,15 @@ final class SchoolSession {
         if sessionOwner==nil {_ = try await confirmUnifiedSession()}
         guard let owner=sessionOwner else{return nil}
         let broker=broker(owner:owner)
-        if authRealm==nil,let discovered=try? await broker.discoverProxy(){authRealm=discovered;try SecureStore.write(Data(discovered.utf8),key:"authRealm",realm:"school")}
+        if let realm = SchoolSSORequest.vpnRealm(url) {
+            if authRealm != realm {
+                try SecureStore.write(Data(realm.utf8), key: "authRealm", realm: "school")
+                authRealm = realm
+            }
+        } else if authRealm == nil, let discovered = try? await broker.discoverProxy() {
+            try SecureStore.write(Data(discovered.utf8), key: "authRealm", realm: "school")
+            authRealm = discovered
+        }
         let result=try await broker.callback(request,owner:owner,proxy:authRealm)
         try await persistCookies()
         if let result, request.service.host == "jiaowu.sicau.edu.cn" {
@@ -623,6 +631,7 @@ final class SchoolSession {
             }
             redirectingSSO = true
             decisionHandler(.cancel)
+            guard ssoTask == nil else { return }
             guard ssoAttempts.count < 3, ssoAttempts.insert(request.attemptKey).inserted else { finish(.failure(SchoolFailure.unifiedAuthentication)); return }
             ssoTask = Task {
                 do {
@@ -654,10 +663,10 @@ final class SchoolSession {
         Task {
             do {
                 let page = try await Self.document(webView)
-                guard webView.url == url else { return }
+                guard ssoTask == nil, webView.url == url else { return }
                 finish(.success(page))
             } catch {
-                if webView.url == url { finish(.failure(error)) }
+                if ssoTask == nil, webView.url == url { finish(.failure(error)) }
             }
         }
     }

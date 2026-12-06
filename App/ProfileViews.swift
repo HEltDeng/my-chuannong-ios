@@ -35,6 +35,7 @@ struct ProfileView: View {
                     SettingsLink("上课提醒",icon:"bell.badge") { ReminderSettingsView() }
                     SettingsLink("桌面小组件",icon:"rectangle.3.group") { WidgetSettingsView() }
                     SettingsLink("通知设置",icon:"bell") { NotificationSettingsView() }
+                    SettingsLink("外观",icon:"circle.lefthalf.filled") { AppearanceSettingsView() }
                     SettingsLink("检查更新",icon:"arrow.down.circle",last:true) { AppUpdateView() }
                 }.background(ChuannongTheme.card,in:RoundedRectangle(cornerRadius:22))
                 VStack(spacing:0) {
@@ -48,6 +49,24 @@ struct ProfileView: View {
         .sheet(isPresented: $website) { OfficialWebsiteView() }
     }
     private func binding(_ name:String,_ value:String)->some View { HStack(spacing:8){Text(name).foregroundStyle(.secondary);Text(value)}.font(.system(size:12)) }
+}
+
+private struct AppearanceSettingsView: View {
+    @AppStorage(AppAppearance.storageKey) private var appearance = AppAppearance.light
+
+    var body: some View {
+        Form {
+            Picker("外观", selection: $appearance) {
+                ForEach(AppAppearance.allCases, id: \.self) { option in
+                    Text(option.title).tag(option)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        .navigationTitle("外观")
+        .navigationBarTitleDisplayMode(.inline)
+    }
 }
 
 struct SettingsLink<Destination:View>:View {

@@ -85,6 +85,7 @@ private func ssoURL(_ service:String="https://webvpn.sicau.edu.cn/login?cas_logi
 private var ssoResponse:JSONValue { .object(["code":.number(200),"data":.object(["st":.string("synthetic-ticket"),"user":.object(["id":.number(1234567),"number":.string("SYNTHETIC1")]),"users":.array([.object(["id":.number(1234567),"number":.string("SYNTHETIC1")])])])]) }
 @Test func ssoCallbackRequiresBoundPrimaryOwnerAndUsesUnformattedIDs() throws {
     let request=try #require(SchoolSSORequest(ssoURL()))
+    #expect(request.isVPNLogin)
     let callback=try #require(request.callback(ssoResponse,owner:"SYNTHETIC1"))
     let values=URLComponents(url:callback,resolvingAgainstBaseURL:false)!.queryItems!
     #expect(values.contains(URLQueryItem(name:"ticket",value:"synthetic-ticket:1234567")))
@@ -113,6 +114,7 @@ private var ssoResponse:JSONValue { .object(["code":.number(200),"data":.object(
 @Test func academicSSOAcceptsOnlyTheOfficialSecureCallback() throws {
     let service = "https://jiaowu.sicau.edu.cn" + AcademicRoute.unifiedLoginPath
     let request = try #require(SchoolSSORequest(ssoURL(service)))
+    #expect(!request.isVPNLogin)
     #expect(request.service.absoluteString == service)
     let callback = try #require(request.callback(ssoResponse, owner: "SYNTHETIC1"))
     #expect(callback.host == "jiaowu.sicau.edu.cn" && callback.path == AcademicRoute.unifiedLoginPath)
