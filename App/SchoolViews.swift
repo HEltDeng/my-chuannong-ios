@@ -26,7 +26,8 @@ struct SchoolBindingView: View {
                                 ProgressView(school.network == .checking ? "正在检查学校会话…" : "正在完成教务认证与学号绑定…").frame(maxWidth: .infinity)
                             } else {
                                 Button("川农 e 认证登录") {
-                                    connect()
+                                    if school.network == .connected { connect() }
+                                    else { vpn = true }
                                 }.buttonStyle(.borderedProminent).controlSize(.large).frame(maxWidth: .infinity).disabled(school.busy)
                             }
                         }
@@ -104,6 +105,7 @@ struct CampusNetworkView: View {
 }
 
 struct VPNAuthenticationView: View {
+    let onConnected: () -> Void
     @Environment(SchoolSession.self) private var school
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
@@ -113,10 +115,18 @@ struct VPNAuthenticationView: View {
     var body: some View {
         ZStack {
             SchoolWebPage(url: AcademicRoute.portal, school: school, state: state, watchPortal: true)
-            if !state.isAuthentication {
+            if !state.isAuthentication || failure != nil || state.error != nil {
                 VStack(spacing: 20) {
-                    if let text = failure ?? state.error { Text(text).multilineTextAlignment(.center); Button("重新连接") { failure=nil;state.error=nil;state.web?.reload();revision+=1 }.buttonStyle(.borderedProminent) }
-                    else { ProgressView(); Text("正在验证校园 VPN，请稍候……").foregroundStyle(.secondary) }
+                    if let text = state.error ?? failure {
+                        Text(text).multilineTextAlignment(.center)
+                        Button("重新连接") {
+                            failure = nil
+                            state.error = nil
+                            state.portalRoute = nil
+                            state.web?.load(URLRequest(url: AcademicRoute.portal))
+                            revision += 1
+                        }.buttonStyle(.borderedProminent)
+                    } else { ProgressView(); Text("正在验证校园 VPN，请稍候……").foregroundStyle(.secondary) }
                 }.frame(maxWidth: .infinity,maxHeight: .infinity).background(ChuannongTheme.background)
             }
         }.ignoresSafeArea(.keyboard,edges:.bottom)
@@ -124,16 +134,21 @@ struct VPNAuthenticationView: View {
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("返回") { dismiss() } } }
         .task(id: "\(phase)-\(revision)") {
             guard phase == .active else{return}
-            var attempted: String?
             var idleChecks=0
             while !Task.isCancelled {
-                if let route=school.route,state.portalReady,!state.isAuthentication,attempted != route.prefix {
-                    attempted=route.prefix;await school.checkNetwork()
-                    if school.network == .connected {dismiss();return}
-                    failure=school.message ?? "校园 VPN 验证失败，请检查网络后重新连接。";return
+                if let route = state.portalRoute, !state.isAuthentication, let web = state.web,
+                   school.confirmDisplayedPortal(route, in: web.configuration.websiteDataStore) {
+                    onConnected()
+                    dismiss()
+                    return
                 }
-                if !state.isAuthentication {idleChecks+=1} else {idleChecks=0}
-                if idleChecks>35 {failure="校园 VPN 资源尚未加载完成，请重新连接。";return}
+                if state.isAuthentication {
+                    idleChecks = 0
+                    failure = nil
+                } else {
+                    idleChecks += 1
+                    if idleChecks == 36 { failure = "校园 VPN 资源尚未加载完成，请重新连接。" }
+                }
                 do{try await Task.sleep(for:.seconds(1))}catch{return}
             }
         }
@@ -192,7 +207,7 @@ struct SchoolBrowserView: View {
     var canBack = false
     var error: String?
     var isAuthentication = false
-    var portalReady = false
+    var portalRoute: AcademicRoute?
     var reusingSession = false
     var navigationRevision = 0
     func goBack() {
@@ -239,6 +254,14 @@ struct SchoolWebPage: UIViewRepresentable {
             guard let url = action.request.url, SchoolURLPolicy.allows(url) else {
                 state.error = "该链接不属于学校 HTTPS 服务，请返回学校页面。"; decisionHandler(.cancel); return
             }
+            // The manual VPN window must still work when the native SSO request times out.
+            if watchPortal {
+                if action.targetFrame?.isMainFrame != false, web.configuration.websiteDataStore === school.dataStore {
+                    school.observeVPNRealm(url)
+                }
+                decisionHandler(.allow)
+                return
+            }
             if action.targetFrame?.isMainFrame != false,action.request.httpMethod == "GET",let request=SchoolSSORequest(url) {
                 ssoAttempts=ssoAttempts.filter{Date.now.timeIntervalSince($0.value)<60}
                 if ssoAttempts[request.attemptKey]==nil,ssoAttempts.count<64 {
@@ -264,21 +287,42 @@ struct SchoolWebPage: UIViewRepresentable {
         func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url, SchoolURLPolicy.allows(url) { web.load(action.request) }; return nil
         }
-        func webView(_ web: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { state.loading = true; state.error = nil; if watchPortal{state.isAuthentication=false;state.portalReady=false;web.isHidden=true};inspection?.cancel() }
+        func webView(_ web: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            state.loading = true
+            state.error = nil
+            if watchPortal {
+                state.isAuthentication = false
+                state.portalRoute = nil
+                web.isHidden = true
+            }
+            inspection?.cancel()
+        }
+        func webView(_ web: WKWebView, didCommit navigation: WKNavigation!) {
+            guard watchPortal else { return }
+            if let url = web.url, SchoolURLPolicy.allows(url), SchoolServiceNavigation.authentication(url) {
+                state.isAuthentication = true
+                web.isHidden = false
+            }
+            inspect(web)
+        }
         func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
             state.loading = false; state.reusingSession=false
             state.navigationRevision += 1
             state.canBack = web.backForwardList.backList.contains{!SchoolServiceNavigation.authentication($0.url)}
+            inspect(web)
+        }
+        private func inspect(_ web: WKWebView) {
             inspection?.cancel()
             inspection=Task {
                 var checks=0,checkedOwner=false
                 repeat {
-                    guard !Task.isCancelled else{return}
+                    guard !Task.isCancelled, state.web === web, web.configuration.websiteDataStore === school.dataStore else { return }
                     if let document=try? await SchoolPageReader.document(web) {
-                        guard !Task.isCancelled,let documentURL=URL(string:document.url),web.url==documentURL else{return}
+                        guard !Task.isCancelled, state.web === web, web.configuration.websiteDataStore === school.dataStore,
+                              let documentURL = URL(string: document.url), web.url == documentURL else { return }
                         school.observe(document)
                         guard !Task.isCancelled,web.url==documentURL else{return}
-                        if !checkedOwner,!document.authenticationRequired,let current=URL(string:document.url),!SchoolServiceNavigation.authentication(current),school.ssoOwner==nil {
+                        if !watchPortal,!checkedOwner,!document.authenticationRequired,let current=URL(string:document.url),!SchoolServiceNavigation.authentication(current),school.ssoOwner==nil {
                             checkedOwner=true
                             do {_ = try await school.confirmUnifiedSession()}
                             catch is CancellationError {return}
@@ -296,11 +340,8 @@ struct SchoolWebPage: UIViewRepresentable {
                             }
                         }
                         if watchPortal {
-                            let current=web.url
-                            let authHost=current?.host=="auth.sicau.edu.cn"
-                            let authPath=current?.path.contains("/wui") == true || current?.path=="/login"
-                            state.isAuthentication=authHost || authPath || document.authenticationRequired || document.challengeRequired == true
-                            state.portalReady = !state.isAuthentication && document.connectedAcademicRoute != nil
+                            state.isAuthentication = SchoolServiceNavigation.authentication(documentURL) || document.authenticationRequired || document.challengeRequired == true
+                            state.portalRoute = state.isAuthentication ? nil : document.connectedAcademicRoute
                             web.isHidden = !state.isAuthentication
                         }
                     }
@@ -319,7 +360,8 @@ struct SchoolWebPage: UIViewRepresentable {
             if !triedStudentHall,journey?.target.host=="xsgz.sicau.edu.cn",web.url.map({!SchoolServiceNavigation.authentication($0)}) ?? true {
                 triedStudentHall=true;web.load(URLRequest(url:SchoolServiceNavigation.studentHall));return
             }
-            state.loading=false;state.reusingSession=false;state.error=error.localizedDescription
+            state.loading=false;state.reusingSession=false
+            state.error = watchPortal && SchoolBindingTimeout.isURLTimeout(error) ? SchoolBindingTimeout.portal.localizedDescription : error.localizedDescription
         }
     }
 }

@@ -22,9 +22,12 @@ private let syntheticURL = "https://jiaowu.sicau.edu.cn/test"
     let link = SchoolLink(label: "教务系统\njiaowu.sicau.edu.cn", href: "https://webvpn.sicau.edu.cn\(prefix)/")
     var portal = SchoolDocument(url: "https://webvpn.sicau.edu.cn/m/portal", text: "", links: [link])
     #expect(portal.connectedAcademicRoute?.prefix == prefix)
+    #expect(SchoolPageTarget.bindingPortal.reached(by: portal, isLoading: true))
+    #expect(SchoolPageTarget.document(AcademicRoute.portal).reached(by: portal, isLoading: true))
 
     portal.links = []
     #expect(portal.connectedAcademicRoute == nil)
+    #expect(!SchoolPageTarget.bindingPortal.reached(by: portal, isLoading: true))
     portal.links = [SchoolLink(label: "auth.sicau.edu.cn jiaowu.sicau.edu.cn", href: link.href)]
     #expect(portal.connectedAcademicRoute == nil)
     portal.links = [SchoolLink(label: link.label, href: "https://jiaowu.sicau.edu.cn/")]
@@ -32,6 +35,8 @@ private let syntheticURL = "https://jiaowu.sicau.edu.cn/test"
     portal.links = [link]
     portal.authenticationRequired = true
     #expect(portal.connectedAcademicRoute == nil)
+    #expect(!SchoolPageTarget.bindingPortal.reached(by: portal, isLoading: true))
+    #expect(SchoolPageTarget.document(AcademicRoute.portal).reached(by: portal, isLoading: true))
     portal.authenticationRequired = false
     portal.challengeRequired = true
     #expect(portal.connectedAcademicRoute == nil)
@@ -55,6 +60,7 @@ private let syntheticURL = "https://jiaowu.sicau.edu.cn/test"
     page.challengeRequired = true
     #expect(!target.reached(by: page))
     page.challengeRequired = false
+    #expect(!target.reached(by: page, isLoading: true))
     #expect(target.reached(by: page))
 }
 
