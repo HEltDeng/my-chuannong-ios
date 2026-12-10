@@ -18,7 +18,11 @@ import Foundation
             guard UserDefaults.standard.bool(forKey: PrivacyConsent.storageKey), PrivacyConsent.acceptedAt > 0 else { return }
             let identity = school.identity
             let owner = platform.signedIn ? platform.user?.id : nil
-            let signature = [owner ?? "", platform.token ?? "", identity?.studentID ?? "", identity?.name ?? "", identity?.grade ?? "", String(identity?.admissionYear ?? 0)].joined(separator: "|")
+            let admissionYear = String(identity?.admissionYear ?? 0)
+            let signatureFields: [String?] = [
+                owner, platform.token, identity?.studentID, identity?.name, identity?.grade, admissionYear
+            ]
+            let signature = signatureFields.map { $0 ?? "" }.joined(separator: "|")
             guard owner != nil || identity != nil || hasReported else { return }
             if signature != lastSignature || Date.now.timeIntervalSince(lastSuccess) >= 300 {
                 do {
