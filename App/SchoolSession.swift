@@ -594,7 +594,8 @@ final class SchoolSession {
     private var ssoAttempts = Set<String>()
     private var redirectingSSO = false
     init(dataStore:WKWebsiteDataStore, ssoDestination: (@MainActor (URL) async throws -> URL?)? = nil){self.ssoDestination=ssoDestination;let c=WKWebViewConfiguration();c.websiteDataStore=dataStore;web=WKWebView(frame:.zero,configuration:c);super.init();web.navigationDelegate=self;web.uiDelegate=self}
-    func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping @MainActor @Sendable ()->Void){
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @Sendable () -> Void) {
         completionHandler()
         finish(.failure(SchoolLoginIssue(message: message, sensitiveValues: [])))
     }
