@@ -18,6 +18,7 @@ struct SchoolAuthenticationView: View {
     @State private var error: String?
     @State private var task: Task<Void, Never>?
     @State private var official = false
+    @State private var officialPortalConfirmed = false
     #if DEBUG
     @State private var officialDiagnosticStart: Date?
     #endif
@@ -56,7 +57,11 @@ struct SchoolAuthenticationView: View {
                             Button { reloadChallenge() } label: {
                                 if let challenge, let image = UIImage(data: challenge.image) {
                                     Image(uiImage: image).resizable().scaledToFit().frame(width: 120, height: 48)
-                                } else { ProgressView().frame(width: 120, height: 48) }
+                                } else if loading {
+                                    ProgressView().frame(width: 120, height: 48)
+                                } else {
+                                    Text("重试验证码").frame(width: 120, height: 48)
+                                }
                             }.disabled(loading).accessibilityLabel("更换验证码")
                         }
                     }
@@ -74,6 +79,7 @@ struct SchoolAuthenticationView: View {
                             #if DEBUG
                             officialDiagnosticStart = Date()
                             #endif
+                            officialPortalConfirmed = false
                             official = true
                         }.font(.subheadline)
                     }
@@ -99,7 +105,8 @@ struct SchoolAuthenticationView: View {
             SchoolBindingDiagnostics.record("official.page.closed", since: diagnosticStart)
             #endif
             task = Task {
-                await school.checkNetwork()
+                if !officialPortalConfirmed || school.network != .connected { await school.checkNetwork() }
+                guard !Task.isCancelled else { return }
                 #if DEBUG
                 if school.network == .connected {
                     SchoolBindingDiagnostics.record("official.network.connected", since: diagnosticStart)
@@ -107,9 +114,13 @@ struct SchoolAuthenticationView: View {
                     SchoolBindingDiagnostics.record("official.network.unavailable", since: diagnosticStart)
                 }
                 #endif
-                guard school.network == .connected else { return }
+                guard school.network == .connected else {
+                    self.error = school.message ?? "校园 VPN 尚未连接，请检查网络后重试。"
+                    return
+                }
                 do {
-                    try await school.authenticateAcademicUnified()
+                    let expected = account.trimmingCharacters(in: .whitespacesAndNewlines)
+                    try await school.authenticateAcademicUnified(expectedOwner: expected.isEmpty ? nil : expected, resumingBrowserSession: true)
                     #if DEBUG
                     SchoolBindingDiagnostics.record("official.binding.complete", since: diagnosticStart)
                     #endif
@@ -121,13 +132,18 @@ struct SchoolAuthenticationView: View {
                     self.error = error.localizedDescription
                 }
             }
-        }) { NavigationStack { VPNAuthenticationView() }.environment(school) }
+        }) {
+            NavigationStack { VPNAuthenticationView { officialPortalConfirmed = true } }.environment(school)
+        }
     }
     private func reloadChallenge() { task?.cancel(); task = Task { await loadChallenge() } }
-    private func loadChallenge() async {
+    private func loadChallenge(preserving submissionError: String? = nil) async {
         loading = true; challenge = nil; code = ""; defer { loading = false }
         do { challenge = try await school.authenticationChallenge() }
-        catch is CancellationError {} catch { self.error = error.localizedDescription }
+        catch is CancellationError {} catch {
+            guard !Task.isCancelled else { return }
+            self.error = [submissionError, error.localizedDescription].compactMap { $0 }.joined(separator: "\n")
+        }
     }
     private func submit() {
         guard !submitting, !loading, let challenge, !account.isEmpty, !password.isEmpty, !code.isEmpty else { return }
@@ -140,9 +156,10 @@ struct SchoolAuthenticationView: View {
                 await finish()
             } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }
-                self.error = error.localizedDescription
+                let message = error.localizedDescription
+                self.error = message
                 if SchoolFailure.reason(error) == .credentials { saved = false; password = "" }
-                await loadChallenge()
+                await loadChallenge(preserving: message)
             }
         }
     }

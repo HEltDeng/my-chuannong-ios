@@ -54,7 +54,18 @@ struct RootView: View {
     @State private var deepLink:String?
     @State private var followRevision=0
     @Environment(\.scenePhase) private var phase
-    var body: some View {
+
+    private var presenceTaskID: String {
+        let identity = school.identity
+        let token = platform.token ?? ""
+        let studentID = identity?.studentID ?? ""
+        let name = identity?.name ?? ""
+        let grade = identity?.grade ?? ""
+        let year = identity?.admissionYear ?? 0
+        return "presence-\(phase)-\(consent)-\(token)-\(studentID)-\(name)-\(grade)-\(year)"
+    }
+
+    private var mainContent: some View {
         Group {
             if consent {
                 TabView(selection: $tab) {
@@ -65,6 +76,10 @@ struct RootView: View {
                 }
             } else { WelcomeView() }
         }
+    }
+
+    private var sessionContent: some View {
+        mainContent
         .task(id: consent) { if consent { await school.restore() } }
         .task(id:"initial-school-\(phase)-\(consent)-\(school.identity?.studentID ?? "")-\(school.identity?.verifiedAt.timeIntervalSince1970 ?? 0)") {
             guard phase == .active,consent,school.isBound else{return}
@@ -73,14 +88,22 @@ struct RootView: View {
         .task(id:"school-session-\(phase)-\(consent)-\(school.sessionOwner ?? "")") {guard phase == .active,consent,school.sessionOwner != nil else{return};while !Task.isCancelled{await school.checkSessionExpiry();do{try await Task.sleep(for:.seconds(30))}catch{return}}}
         .onChange(of:phase){_,value in if value != .active{Task{try? await school.persistCookies()}}}
         .task(id:"\(phase)-\(consent)-\(platform.user?.id ?? "")-\(followRevision)") { if phase == .active && consent && platform.signedIn { await foreground.run(platform:platform) } }
-        .task(id:"presence-\(phase)-\(consent)-\(platform.token ?? "")-\(school.identity?.studentID ?? "")-\(school.identity?.name ?? "")-\(school.identity?.grade ?? "")-\(school.identity?.admissionYear ?? 0)") {
+        .task(id: presenceTaskID) {
             if phase == .active && consent { await studentReporter.run(platform: platform, school: school) }
         }
+    }
+
+    private var routedContent: some View {
+        sessionContent
         .onChange(of:platform.user?.id){_,_ in foreground.clear()}
         .onReceive(NotificationCenter.default.publisher(for:.notificationFollowsChanged)){_ in foreground.followsChanged();followRevision+=1}
         .onOpenURL{url in guard consent,url.scheme=="mychuannong",let route=url.host,["schedule","notifications"].contains(route) else{return};deepLink=route}
         .sheet(isPresented:Binding(get:{deepLink != nil},set:{if !$0{deepLink=nil}})) { NavigationStack{Group{if deepLink=="schedule"{TimetableView()}else{PlatformGate{NotificationsView()}}}.toolbar{ToolbarItem(placement:.cancellationAction){Button("完成"){deepLink=nil}}}} }
         .alert(foreground.popup?.title ?? "服务消息",isPresented:Binding(get:{foreground.popup != nil},set:{if !$0{foreground.dismissPopup()}})){Button("知道了"){}}message:{Text(foreground.popup?["content"] ?? "")}
+    }
+
+    var body: some View {
+        routedContent
         .task(id: phase) { if phase == .active && consent { try? SchoolWidgets.update(school.snapshot); _ = try? await CourseNotifications.rebuild(school.snapshot) } }
         .task(id:"config-\(phase)-\(consent)"){guard phase == .active,consent else{return};while !Task.isCancelled{await configuration.refresh();do{try await Task.sleep(for:.seconds(30))}catch{return}}}
         .task(id:"academic-\(phase)-\(consent)"){guard phase == .active,consent else{return};await AcademicDataStore.shared.refresh()}

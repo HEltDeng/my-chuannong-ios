@@ -35,6 +35,8 @@ import Testing
     #expect(!SchoolAuthentication.requiresAuthentication(CancellationError()))
     #expect(!SchoolAuthentication.requiresAuthentication(SchoolFailure.structure))
     #expect(SchoolAuthentication.requiresAuthentication(SchoolFailure.verification))
+    #expect(!SchoolBindingTimeout.permitsSessionRecovery(SchoolBindingTimeout.captcha))
+    #expect(!SchoolBindingTimeout.permitsSessionRecovery(SchoolBindingTimeout.login))
 }
 
 @MainActor @Test func firstBindingReusesTheWebSessionOnlyAfterANativeSessionFailure() async throws {
@@ -97,4 +99,56 @@ import Testing
         Issue.record("Cancelled binding completed")
     } catch is CancellationError {}
     #expect(webAttempts == 0)
+}
+
+@MainActor @Test func firstBindingCanFinishAfterTheNativeVPNRequestTimesOut() async throws {
+    let url = URL(string: "https://webvpn.sicau.edu.cn/https/0123456789abcdef0123456789abcdef/")!
+    let route = try #require(AcademicRoute(resourceURL: url))
+    let identity = SchoolIdentity(studentID: "SYNTHETIC1", name: "测试同学", verifiedAt: .now)
+    var attempts: [String] = []
+    let binding = try await SchoolAuthentication.verifyBinding(firstBinding: true) {
+        attempts.append("native")
+        throw NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+    } webRecovery: {
+        attempts.append("web")
+        return (route, identity)
+    }
+    #expect(attempts == ["native", "web"])
+    #expect(binding.identity == identity && binding.route == route)
+}
+
+@MainActor @Test func bindingReportsTheLastTimedOutStepWithoutReplayingIt() async throws {
+    var steps: [String] = []
+    do {
+        _ = try await SchoolAuthentication.verifyBinding(firstBinding: true) {
+            steps.append("vpn")
+            return try await SchoolBindingTimeout.vpn.run { throw URLError(.timedOut) }
+        } webRecovery: {
+            steps.append("portal")
+            return try await SchoolBindingTimeout.portal.run { throw URLError(.timedOut) }
+        }
+        Issue.record("A timed-out portal completed binding")
+    } catch let error as SchoolBindingTimeout {
+        #expect(error == .portal)
+    }
+    #expect(steps == ["vpn", "portal"])
+}
+
+@MainActor @Test func offlineCancelledAndAlreadyBoundRequestsSkipBrowserRecovery() async throws {
+    let cases: [(first: Bool, code: URLError.Code)] = [(true, .notConnectedToInternet), (true, .cancelled), (false, .timedOut)]
+    for item in cases {
+        var webAttempts = 0
+        do {
+            _ = try await SchoolAuthentication.verifyBinding(firstBinding: item.first) {
+                throw URLError(item.code)
+            } webRecovery: {
+                webAttempts += 1
+                throw SchoolFailure.vpn
+            }
+            Issue.record("A failed request completed binding")
+        } catch let error as URLError {
+            #expect(error.code == item.code)
+        }
+        #expect(webAttempts == 0)
+    }
 }
