@@ -152,3 +152,23 @@ import Testing
         #expect(webAttempts == 0)
     }
 }
+
+@Test func portalConfirmationBelongsOnlyToTheCurrentAttempt() {
+    var attempt = SchoolPortalAttempt(account: " SYNTHETIC1 ")
+    #expect(!attempt.confirmed)
+    attempt.confirmed = true
+    #expect(attempt.expectedOwner == "SYNTHETIC1")
+    let next = SchoolPortalAttempt(account: "  ")
+    #expect(!next.confirmed)
+    #expect(next.expectedOwner == nil)
+}
+
+@Test func blankAuthenticationPageDoesNotDisableTheTimeout() {
+    var page = SchoolDocument(url: SchoolServiceNavigation.unified.absoluteString, text: "  ")
+    #expect(!SchoolPortalAttempt.awaitingInput(page))
+    page.challengeRequired = true
+    #expect(SchoolPortalAttempt.awaitingInput(page))
+    page.challengeRequired = false
+    page.authenticationRequired = true
+    #expect(SchoolPortalAttempt.awaitingInput(page))
+}

@@ -22,6 +22,21 @@ public struct SchoolChallenge: Sendable {
     }
 }
 
+struct SchoolPortalAttempt {
+    let expectedOwner: String?
+    var confirmed = false
+
+    init(account: String = "") {
+        let trimmed = account.trimmingCharacters(in: .whitespacesAndNewlines)
+        expectedOwner = trimmed.isEmpty ? nil : trimmed
+    }
+
+    static func awaitingInput(_ page: SchoolDocument) -> Bool {
+        page.authenticationRequired || page.challengeRequired == true ||
+            page.hasAuthenticationControls == true
+    }
+}
+
 enum SchoolBindingTimeout: String, LocalizedError {
     case captcha = "获取川农 e 验证码超时，请点验证码刷新。"
     case login = "川农 e 登录请求超时，尚未确认登录结果。请重新输入验证码，或打开学校认证页面。"

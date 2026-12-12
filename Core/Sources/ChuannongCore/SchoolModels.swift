@@ -10,6 +10,7 @@ public struct SchoolDocument: Codable, Sendable {
     public var academicLogin: Bool?
     public var academicUnifiedLogin: Bool?
     public var challengeRequired: Bool?
+    var hasAuthenticationControls: Bool?
     public var frames: [SchoolDocument]?
     public var blocks: [String]?
     public var rowspans: [[Bool]]?

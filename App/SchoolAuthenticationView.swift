@@ -18,7 +18,8 @@ struct SchoolAuthenticationView: View {
     @State private var error: String?
     @State private var task: Task<Void, Never>?
     @State private var official = false
-    @State private var officialPortalConfirmed = false
+    @State private var officialAttempt = SchoolPortalAttempt()
+    @State private var initialized = false
     #if DEBUG
     @State private var officialDiagnosticStart: Date?
     #endif
@@ -79,7 +80,7 @@ struct SchoolAuthenticationView: View {
                             #if DEBUG
                             officialDiagnosticStart = Date()
                             #endif
-                            officialPortalConfirmed = false
+                            officialAttempt = SchoolPortalAttempt(account: account)
                             official = true
                         }.font(.subheadline)
                     }
@@ -91,6 +92,8 @@ struct SchoolAuthenticationView: View {
         .navigationTitle(saved ? "学校验证" : "川农 e 登录").navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { task?.cancel(); dismiss() } } }
         .task {
+            guard !initialized else { return }
+            initialized = true
             account = school.sessionOwner ?? ""
             do {
                 if let credential = try school.savedCredential() { account = credential.account; password = credential.password; saved = true }
@@ -104,8 +107,12 @@ struct SchoolAuthenticationView: View {
             let diagnosticStart = officialDiagnosticStart ?? Date()
             SchoolBindingDiagnostics.record("official.page.closed", since: diagnosticStart)
             #endif
+            let attempt = officialAttempt
+            guard attempt.confirmed else { return }
+            submitting = true
             task = Task {
-                if !officialPortalConfirmed || school.network != .connected { await school.checkNetwork() }
+                defer { submitting = false }
+                if school.network != .connected { await school.checkNetwork() }
                 guard !Task.isCancelled else { return }
                 #if DEBUG
                 if school.network == .connected {
@@ -119,8 +126,7 @@ struct SchoolAuthenticationView: View {
                     return
                 }
                 do {
-                    let expected = account.trimmingCharacters(in: .whitespacesAndNewlines)
-                    try await school.authenticateAcademicUnified(expectedOwner: expected.isEmpty ? nil : expected, resumingBrowserSession: true)
+                    try await school.authenticateAcademicUnified(expectedOwner: attempt.expectedOwner, resumingBrowserSession: true)
                     #if DEBUG
                     SchoolBindingDiagnostics.record("official.binding.complete", since: diagnosticStart)
                     #endif
@@ -133,7 +139,7 @@ struct SchoolAuthenticationView: View {
                 }
             }
         }) {
-            NavigationStack { VPNAuthenticationView { officialPortalConfirmed = true } }.environment(school)
+            NavigationStack { VPNAuthenticationView { officialAttempt.confirmed = true } }.environment(school)
         }
     }
     private func reloadChallenge() { task?.cancel(); task = Task { await loadChallenge() } }

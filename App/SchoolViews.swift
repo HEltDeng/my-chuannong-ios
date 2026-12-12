@@ -142,7 +142,7 @@ struct VPNAuthenticationView: View {
                     dismiss()
                     return
                 }
-                if state.isAuthentication {
+                if state.isAuthentication && state.awaitingInput {
                     idleChecks = 0
                     failure = nil
                 } else {
@@ -207,6 +207,7 @@ struct SchoolBrowserView: View {
     var canBack = false
     var error: String?
     var isAuthentication = false
+    var awaitingInput = false
     var portalRoute: AcademicRoute?
     var reusingSession = false
     var navigationRevision = 0
@@ -292,6 +293,7 @@ struct SchoolWebPage: UIViewRepresentable {
             state.error = nil
             if watchPortal {
                 state.isAuthentication = false
+                state.awaitingInput = false
                 state.portalRoute = nil
                 web.isHidden = true
             }
@@ -341,6 +343,7 @@ struct SchoolWebPage: UIViewRepresentable {
                         }
                         if watchPortal {
                             state.isAuthentication = SchoolServiceNavigation.authentication(documentURL) || document.authenticationRequired || document.challengeRequired == true
+                            state.awaitingInput = SchoolPortalAttempt.awaitingInput(document)
                             state.portalRoute = state.isAuthentication ? nil : document.connectedAcademicRoute
                             web.isHidden = !state.isAuthentication
                         }
