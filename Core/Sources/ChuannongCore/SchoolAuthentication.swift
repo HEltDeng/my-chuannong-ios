@@ -22,6 +22,35 @@ public struct SchoolChallenge: Sendable {
     }
 }
 
+enum SchoolBindingTimeout: String, LocalizedError {
+    case captcha = "获取川农 e 验证码超时，请点验证码刷新。"
+    case login = "川农 e 登录请求超时，尚未确认登录结果。请重新输入验证码，或打开学校认证页面。"
+    case vpn = "连接校园 VPN 超时，请检查网络后重试。"
+    case portal = "加载校园 VPN 门户超时，请检查网络后重试。"
+    case academic = "教务统一认证超时，请稍后重试。"
+    case identity = "读取教务学籍超时，尚未完成学号核对。请稍后重试。"
+
+    var errorDescription: String? { rawValue }
+
+    static func isURLTimeout(_ error: Error) -> Bool {
+        let ns = error as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorTimedOut
+    }
+
+    static func permitsSessionRecovery(_ error: Error) -> Bool {
+        if let step = error as? Self { return step != .captcha && step != .login }
+        return isURLTimeout(error)
+    }
+
+    @MainActor func run<Value>(_ operation: @MainActor () async throws -> Value) async throws -> Value {
+        do { return try await operation() }
+        catch where Self.isURLTimeout(error) {
+            try Task.checkCancellation()
+            throw self
+        }
+    }
+}
+
 public enum SchoolAuthentication {
     typealias VerifiedBinding = (route: AcademicRoute, identity: SchoolIdentity)
 
@@ -32,7 +61,7 @@ public enum SchoolAuthentication {
         webRecovery: @MainActor () async throws -> VerifiedBinding
     ) async throws -> VerifiedBinding {
         do { return try await native() }
-        catch where firstBinding && canRecover(error) {
+        catch where firstBinding && (canRecover(error) || SchoolBindingTimeout.permitsSessionRecovery(error)) {
             try Task.checkCancellation()
             return try await webRecovery()
         }

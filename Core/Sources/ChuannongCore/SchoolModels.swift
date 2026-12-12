@@ -123,12 +123,15 @@ enum SchoolPageTarget: Sendable {
         return true
     }
 
-    func reached(by page: SchoolDocument) -> Bool {
+    func reached(by page: SchoolDocument, isLoading: Bool = false) -> Bool {
         switch self {
-        case .document: return true
+        case .document(let requestedURL):
+            if !isLoading { return true }
+            guard requestedURL == AcademicRoute.portal else { return false }
+            return page.connectedAcademicRoute != nil || page.authenticationRequired || page.challengeRequired == true
         case .bindingPortal: return page.connectedAcademicRoute != nil
         case .bindingAcademic(let route):
-            guard !page.authenticationRequired, page.challengeRequired != true, !page.redirected,
+            guard !isLoading, !page.authenticationRequired, page.challengeRequired != true, !page.redirected,
                   let url = URL(string: page.url) else { return false }
             return route.contains(url)
         }

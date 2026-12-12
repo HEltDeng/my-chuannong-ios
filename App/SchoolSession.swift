@@ -106,9 +106,14 @@ final class SchoolSession {
         guard restored,!clearingCookies else{return};let epoch=generation
         cookieSave?.cancel();cookieSave=Task { do {try await Task.sleep(for:.milliseconds(250));guard epoch==generation else{return};try await persistCookies()}catch{} }
     }
+    func observeVPNRealm(_ url: URL) {
+        guard !isVisualPreview, !clearingCookies, let realm = SchoolSSORequest.vpnRealm(url), authRealm != realm else { return }
+        authRealm = realm
+        try? SecureStore.write(Data(realm.utf8), key: "authRealm", realm: "school")
+    }
     func observe(_ document: SchoolDocument) {
         guard !isVisualPreview,let current=URL(string:document.url),SchoolURLPolicy.allows(current) else{return}
-        if let realm=SchoolSSORequest.vpnRealm(current){authRealm=realm;try? SecureStore.write(Data(realm.utf8),key:"authRealm",realm:"school")}
+        observeVPNRealm(current)
         let resources = document.portalResourceRoutes
         if !resources.isEmpty {
             resourceRoutes.merge(resources) { _, discovered in discovered }
@@ -150,15 +155,26 @@ final class SchoolSession {
                 network = .notConnected; message = nil; return
             }
             observe(portal)
-            try await persistCookies();network = .connected;message=nil
+            try await persistCookies()
+            try Task.checkCancellation()
+            guard epoch == networkGeneration, sessionEpoch == generation else { return }
+            network = .connected
+            message = nil
         } catch is CancellationError {if epoch==networkGeneration{network = .unknown}}
         catch {if epoch==networkGeneration{network = .unknown;message="检测未完成，请检查网络后重试"}}
     }
-    func authenticateAcademicUnified() async throws {
+    func confirmDisplayedPortal(_ displayedRoute: AcademicRoute, in store: WKWebsiteDataStore) -> Bool {
+        guard !isVisualPreview, !clearingCookies, store === dataStore, displayedRoute == route else { return false }
+        networkGeneration += 1
+        network = .connected
+        message = nil
+        return true
+    }
+    func authenticateAcademicUnified(expectedOwner: String? = nil, resumingBrowserSession: Bool = false) async throws {
         guard !isVisualPreview, !busy, let route, network == .connected else { throw SchoolFailure.vpn }
         busy = true; defer { busy = false }; let epoch = generation
-        guard let owner = try await confirmUnifiedSession() else { throw SchoolFailure.unifiedAuthentication }
-        let verified = try await restoreAcademicSession(route: route, owner: owner)
+        guard let owner = try await confirmUnifiedSession(expectedOwner: expectedOwner) else { throw SchoolFailure.unifiedAuthentication }
+        let verified = try await restoreAcademicSession(route: route, owner: owner, resumingBrowserSession: resumingBrowserSession)
         guard epoch == generation else { throw CancellationError() }
         try await storeBinding(verified, route: route)
     }
@@ -170,9 +186,10 @@ final class SchoolSession {
     func authenticationChallenge() async throws -> SchoolChallenge {
         guard !isVisualPreview else { throw SchoolFailure.cancelled }
         await restore(); let epoch = generation
-        return try await SchoolSSOBroker(store: dataStore.httpCookieStore, configuration: transportConfiguration) { [weak self] in
+        let auth = SchoolSSOBroker(store: dataStore.httpCookieStore, configuration: transportConfiguration) { [weak self] in
             self?.generation == epoch && self?.clearingCookies == false
-        }.challenge()
+        }
+        return try await SchoolBindingTimeout.captcha.run { try await auth.challenge() }
     }
     func authenticateUnified(_ credential: SchoolCredential, code: String, challenge: SchoolChallenge) async throws {
         guard !isVisualPreview, !busy else { throw SchoolFailure.cancelled }
@@ -189,7 +206,11 @@ final class SchoolSession {
         let auth = SchoolSSOBroker(store: dataStore.httpCookieStore, configuration: transportConfiguration) { [weak self] in
             self?.generation == epoch && self?.clearingCookies == false
         }
-        do { try await auth.login(credential, code: code, challenge: challenge) }
+        do {
+            try await SchoolBindingTimeout.login.run {
+                try await auth.login(credential, code: code, challenge: challenge)
+            }
+        }
         catch {
             if epoch == generation, SchoolFailure.reason(error) == .credentials {
                 try SecureStore.write(nil, key: "unifiedCredential", realm: "school")
@@ -234,7 +255,8 @@ final class SchoolSession {
 
         let binding = try await SchoolAuthentication.verifyBinding(firstBinding: firstBinding) {
             try checkBindingSession(owner: owner, epoch: epoch)
-            guard try await auth.restoreVPN(owner: owner, proxy: authRealm) else {
+            let vpnReady = try await SchoolBindingTimeout.vpn.run { try await auth.restoreVPN(owner: owner, proxy: authRealm) }
+            guard vpnReady else {
                 #if DEBUG
                 SchoolBindingDiagnostics.record("native.vpn.not_restored", since: diagnosticStart)
                 #endif
@@ -245,7 +267,7 @@ final class SchoolSession {
             diagnosticStage = "native.portal.incomplete"
             #endif
             try checkBindingSession(owner: owner, epoch: epoch)
-            let portal = try await loadPortal(dataStore)
+            let portal = try await SchoolBindingTimeout.portal.run { try await loadPortal(dataStore) }
             return try await verifyPortal(portal, resumingBrowserSession: false)
         } webRecovery: {
             try checkBindingSession(owner: owner, epoch: epoch)
@@ -256,7 +278,9 @@ final class SchoolSession {
             var recoveryResult: StaticString = "native.web_recovery.incomplete"
             defer { SchoolBindingDiagnostics.record(recoveryResult, since: diagnosticStart) }
             #endif
-            let portal = try await loadSessionPage(.bindingPortal, owner: owner, epoch: epoch)
+            let portal = try await SchoolBindingTimeout.portal.run {
+                try await loadSessionPage(.bindingPortal, owner: owner, epoch: epoch)
+            }
             let recovered = try await verifyPortal(portal, resumingBrowserSession: true)
             #if DEBUG
             recoveryResult = "native.web_recovery.complete"
@@ -300,7 +324,7 @@ final class SchoolSession {
         #endif
         let epoch = generation
         let target: SchoolPageTarget = resumingBrowserSession ? .bindingAcademic(route) : .document(route.url(path: AcademicRoute.unifiedLoginPath))
-        _ = try await loadSessionPage(target, owner: owner, epoch: epoch)
+        _ = try await SchoolBindingTimeout.academic.run { try await loadSessionPage(target, owner: owner, epoch: epoch) }
         try checkBindingSession(owner: owner, epoch: epoch)
         #if DEBUG
         SchoolBindingDiagnostics.record("academic.sso.returned", since: diagnosticStart)
@@ -308,7 +332,7 @@ final class SchoolSession {
         #endif
         let verified: SchoolIdentity
         do {
-            let document = try await read(route.url(path: SchoolPage.identity.path))
+            let document = try await SchoolBindingTimeout.identity.run { try await read(route.url(path: SchoolPage.identity.path)) }
             try checkBindingSession(owner: owner, epoch: epoch)
             guard document.challengeRequired != true else { throw SchoolFailure.verification }
             verified = try SchoolParser.identity(document)
@@ -446,11 +470,12 @@ final class SchoolSession {
         let epoch=generation
         return SchoolSSOBroker(store:dataStore.httpCookieStore, configuration: transportConfiguration){[weak self] in guard let self else{return false};return epoch==self.generation && self.sessionOwner==owner && !self.clearingCookies}
     }
-    @discardableResult func confirmUnifiedSession() async throws -> String? {
+    @discardableResult func confirmUnifiedSession(expectedOwner: String? = nil) async throws -> String? {
         guard !isVisualPreview else { return nil }; await restore(); let epoch=generation
+        if let expectedOwner, let sessionOwner, expectedOwner != sessionOwner { throw SchoolFailure.changed }
         let broker=SchoolSSOBroker(store:dataStore.httpCookieStore, configuration: transportConfiguration){[weak self] in self?.generation==epoch && self?.clearingCookies==false}
         if authRealm==nil,let discovered=try? await broker.discoverProxy(){authRealm=discovered;try SecureStore.write(Data(discovered.utf8),key:"authRealm",realm:"school")}
-        guard let owner=try await broker.authenticatedOwner(proxy:authRealm,expected:sessionOwner) else { return nil }
+        guard let owner=try await broker.authenticatedOwner(proxy:authRealm,expected:expectedOwner ?? sessionOwner) else { return nil }
         guard epoch==generation else {throw CancellationError()}
         try SecureStore.write(Data(owner.utf8),key:"ssoOwner",realm:"school");ssoOwner=owner
         try await persistCookies();return owner
@@ -562,14 +587,15 @@ final class SchoolSession {
     private var continuation:CheckedContinuation<SchoolDocument,Error>?
     private var timeout:Task<Void,Never>?
     private var bindingInspection: Task<Void, Never>?
+    private var committedNavigation: WKNavigation?
     private var verificationPage: URL?
     private let ssoDestination: (@MainActor (URL) async throws -> URL?)?
     private var ssoTask: Task<Void, Never>?
     private var ssoAttempts = Set<String>()
     private var redirectingSSO = false
     init(dataStore:WKWebsiteDataStore, ssoDestination: (@MainActor (URL) async throws -> URL?)? = nil){self.ssoDestination=ssoDestination;let c=WKWebViewConfiguration();c.websiteDataStore=dataStore;web=WKWebView(frame:.zero,configuration:c);super.init();web.navigationDelegate=self;web.uiDelegate=self}
-    func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping @MainActor @Sendable ()->Void){
-        completionHandler()
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo) async {
         finish(.failure(SchoolLoginIssue(message: message, sensitiveValues: [])))
     }
     func read(_ target: SchoolPageTarget) async throws -> SchoolDocument {
@@ -590,7 +616,7 @@ final class SchoolSession {
                         finish(.failure(URLError(.timedOut)))
                     }
                 }
-                if target.resumesBrowserSession {
+                if target.resumesBrowserSession || url == AcademicRoute.portal {
                     bindingInspection = Task { await inspectBindingPage(target) }
                 }
                 web.load(URLRequest(url:url))
@@ -601,10 +627,10 @@ final class SchoolSession {
         // The CAS page can render a form while JavaScript is still restoring the session.
         // Keep the web view alive across redirects and delayed rendering.
         while !Task.isCancelled {
-            if !web.isLoading, ssoTask == nil, let url = web.url,
+            if let navigation = committedNavigation, ssoTask == nil, let url = web.url,
                let page = try? await Self.document(web), !Task.isCancelled,
-               !web.isLoading, ssoTask == nil, web.url == url, URL(string: page.url) == url {
-                if target.reached(by: page) {
+               committedNavigation === navigation, ssoTask == nil, web.url == url, URL(string: page.url) == url {
+                if target.reached(by: page, isLoading: web.isLoading) {
                     finish(.success(page))
                     return
                 }
@@ -652,10 +678,16 @@ final class SchoolSession {
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if bindingInspection != nil, action.targetFrame == nil, let url = action.request.url, SchoolURLPolicy.allows(url) {
+        if bindingInspection != nil, ssoDestination != nil, action.targetFrame == nil, let url = action.request.url, SchoolURLPolicy.allows(url) {
             webView.load(action.request)
         }
         return nil
+    }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        committedNavigation = nil
+    }
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        committedNavigation = navigation
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard bindingInspection == nil, ssoTask == nil, continuation != nil else { return }
@@ -687,6 +719,7 @@ final class SchoolSession {
         timeout = nil
         bindingInspection?.cancel()
         bindingInspection = nil
+        committedNavigation = nil
         verificationPage = nil
         ssoTask?.cancel()
         ssoTask = nil
