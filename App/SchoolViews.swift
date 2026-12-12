@@ -99,10 +99,6 @@ struct SchoolBindingView: View {
     }
 }
 
-struct CampusNetworkView: View {
-    var body: some View { SchoolBindingView() }
-}
-
 struct VPNAuthenticationView: View {
     @Environment(SchoolSession.self) private var school
     @Environment(\.dismiss) private var dismiss
